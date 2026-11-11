@@ -1,0 +1,22 @@
+{
+  "arena_frame": "arena1_marker",
+  "packet_topic": "/mpose/packets",
+  "bounds": [0.0, 3.0, 0.0, 3.0],
+  "boundary_margin": 0.10,
+  "clearance": 0.10,
+  "pose_timeout_s": 0.5,
+  "goal_timeout_s": 90.0,
+  "control_hz": 20.0,
+  "max_linear_speed": 0.08,
+  "max_angular_speed": 0.25,
+  "distance_tolerance": 0.08,
+  "heading_tolerance_rad": 0.15,
+  "linear_kp": 0.5,
+  "angular_kp": 2.0,
+  "robots": {
+    "bot1": {"marker": "bot1_marker", "pose_topic": "/relative_pose/estimated/bot1_marker/bot1_marker", "cmd_vel_topic": "/TB1/cmd_vel", "heading_offset_rad": 0.0, "radius": 0.23},
+    "bot2": {"marker": "bot2_marker", "pose_topic": "/relative_pose/estimated/bot2_marker/bot2_marker", "cmd_vel_topic": "/TB2/cmd_vel", "heading_offset_rad": 0.0, "radius": 0.23},
+    "bot3": {"marker": "bot3_marker", "pose_topic": "/relative_pose/estimated/bot3_marker/bot3_marker", "cmd_vel_topic": "/TB3/cmd_vel", "heading_offset_rad": 0.0, "radius": 0.23},
+    "bot4": {"marker": "bot4_marker", "pose_topic": "/relative_pose/estimated/bot4_marker/bot4_marker", "cmd_vel_topic": "/TB4/cmd_vel", "heading_offset_rad": 0.0, "radius": 0.23}
+  }
+}
