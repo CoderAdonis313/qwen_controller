@@ -4,7 +4,6 @@ import json
 import cv2
 from openai import OpenAI
 
-
 MODEL = "Qwen/Qwen2.5-VL-3B-Instruct-AWQ"
 API_URL = "http://127.0.0.1:8000/v1"
 CAMERA_INDEX = 0
@@ -43,7 +42,6 @@ def parse_detections(text):
 #         case 'find_all':
 
 
-
 def detect_objects(client, frame, targets):
     image_base64 = encode_frame(frame)
     target_text = ", ".join(targets)
@@ -72,9 +70,7 @@ Rules:
                 "content": [
                     {
                         "type": "image_url",
-                        "image_url": {
-                            "url": f"data:image/jpeg;base64,{image_base64}"
-                        },
+                        "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"},
                     },
                     {"type": "text", "text": prompt},
                 ],
@@ -153,9 +149,7 @@ def draw_detections(frame, detections):
 def main():
     targets = [
         item.strip()
-        for item in input(
-            "Objects to detect, separated by commas: "
-        ).split(",")
+        for item in input("Objects to detect, separated by commas: ").split(",")
         if item.strip()
     ]
 
@@ -212,10 +206,7 @@ def main():
 
                     cv2.imshow("Qwen detections", annotated)
                     cv2.imwrite("qwen_detection.jpg", annotated)
-                    print(
-                        f"Found {len(detections)} object(s). "
-                        "Saved qwen_detection.jpg"
-                    )
+                    print(f"Found {len(detections)} object(s). " "Saved qwen_detection.jpg")
                 except Exception as error:
                     print(f"Detection failed: {error}")
     finally:
