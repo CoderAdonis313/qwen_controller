@@ -10,26 +10,28 @@ class PoseGrabNode(Node):
     def __init__(self):
         super().__init__("pose_grab_node")
 
-        self.arena_frame = "arena1_marker"
+        self.arena_frame = self.declare_parameter('arena_marker', '').value
+        bot_prefix = str(self.declare_parameter('bot_prefix', '').value)
         self.pose_timeout = 0.5  # seconds
         self.poses = {}
         self.subscribers = []
 
-        for number in range(1, 5):
-            robot = f"bot{number}"
-            marker = f"{robot}_marker"
-            topic = f"/relative_pose/estimated/{marker}/{marker}"
+        for i in range(1, 5):
+            bot_name = bot_prefix.replace('*', str(i))
+            topic = f"/relative_pose/estimated/{bot_name}/{bot_name}"
 
             subscriber = self.create_subscription(
                 TransformStamped,
                 topic,
-                lambda msg, name=robot: self.on_pose(name, msg),
+                lambda msg, name=bot_name: self.on_pose(name, msg),
                 qos_profile_sensor_data,
             )
             self.subscribers.append(subscriber)
 
         # Temporary diagnostic output; this does not call Qwen.
-        self.create_timer(1.0, self.print_poses)
+        self.log_ = self.get_logger()
+        self.create_timer(1.0, self.log_poses)
+
 
     def on_pose(self, robot, msg):
         if msg.header.frame_id != self.arena_frame:
@@ -69,6 +71,7 @@ class PoseGrabNode(Node):
             "stamp": stamp,
         }
 
+
     def get_snapshot(self):
         """Return fresh poses only, ready to send to Qwen."""
         now = self.get_clock().now().nanoseconds * 1e-9
@@ -83,24 +86,23 @@ class PoseGrabNode(Node):
             if pose["stamp"] > 0 and -0.1 <= now - pose["stamp"] <= self.pose_timeout
         }
 
-    def print_poses(self):
+
+    def log_poses(self):
         snapshot = self.get_snapshot()
 
-        for number in range(1, 5):
-            robot = f"bot{number}"
+        for i in range(1, 5):
+            robot = f"bot{i}"
             pose = snapshot.get(robot)
 
             if pose is None:
-                print(f"{robot}: missing or stale")
+                self.log_.warn(f"{robot}: missing or stale")
             else:
-                print(
+                self.log_.info(
                     f"{robot}: "
                     f"x={pose['x']:.2f} m, "
                     f"y={pose['y']:.2f} m, "
                     f"yaw={math.degrees(pose['yaw']):.1f}°"
                 )
-
-        print()
 
 
 def main():
