@@ -1,14 +1,26 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-export VLLM_USE_FLASHINFER_SAMPLER=0
-export QWEN_HOST=0.0.0.0
-export PORT=8000
-export QWEN_MODEL=Qwen/Qwen2.5-VL-3B-Instruct-AWQ
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PACKAGE_ROOT="$(dirname "$SCRIPT_DIR")"
+ENV_FILE="$PACKAGE_ROOT/.env"
+
+# Load env & other variables
+echo "INFO: Setting environment variables"
+if [[ ! -f "$ENV_FILE" ]]; then
+    echo "ERROR: Missing environment file: $ENV_FILE" >&2
+    exit 1
+fi
+
+set -a
+source "$ENV_FILE"
+set +a
+
+
 echo "INFO: Starting the $QWEN_MODEL server"
-
 vllm serve $QWEN_MODEL \
-  --host 0.0.0.0 \
-  --port 8000 \
+  --host $QWEN_HOST \
+  --port $QWEN_PORT \
   --api-key "$QWEN_API_KEY" \
   --max-model-len 8192 \
   --gpu-memory-utilization 0.85 \

@@ -5,11 +5,13 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from geometry_msgs.msg import TransformStamped
 from scipy.spatial.transform import Rotation
+from std_msgs.msg import String
+import json
 
 
 class PoseGrabNode(Node):
     def __init__(self):
-        super().__init__("pose_grab_node")
+        super().__init__(node_name="pose_grab_node")
 
         self.arena_frame = self.declare_parameter("arena_marker", "").value
         self.bot_prefix = str(self.declare_parameter("bot_prefix", "").value)
@@ -33,13 +35,17 @@ class PoseGrabNode(Node):
             subscriber = self.create_subscription(
                 TransformStamped,
                 topic,
-                lambda msg, name=bot_name: self.on_pose(name, msg), # type: ignore
+                lambda msg, name=bot_name: self.on_pose(name, msg),  # type: ignore
                 qos_profile_sensor_data,
             )
             self.subscribers.append(subscriber)
 
-        self.create_timer(1.0, self.log_poses)
+        self.snapshot_pub = self.create_publisher(
+            msg_type=String, topic="/qwen/pose_snapshot", qos_profile=10
+        )
 
+        self.create_timer(1.0, self.log_poses)
+        self.create_timer(0.1, self.publish_snapshot)
 
     def on_pose(self, name, msg):
         # if msg.header.frame_id != self.arena_frame:
@@ -59,7 +65,7 @@ class PoseGrabNode(Node):
                 quaternion.w,
             ]
         ).as_euler("xyz", degrees=False)
-      
+
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
 
         # Ignore duplicate or out-of-order observations.
@@ -88,6 +94,30 @@ class PoseGrabNode(Node):
             if pose["stamp"] > 0 and -0.1 <= now - pose["stamp"] <= self.pose_timeout
         }
 
+    def publish_snapshot(self):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        poses = {}
+
+        for bot, pose in self.poses.items():
+            age = now - pose["stamp"]
+
+            if pose["stamp"] > 0 and -0.1 <= age <= self.pose_timeout:
+                poses[bot] = {
+                    "x": pose["x"],
+                    "y": pose["y"],
+                    "yaw": pose["yaw"],
+                    "observation_stamp": pose["stamp"],
+                }
+
+        message = String()
+        message.data = json.dumps(
+            {
+                "generated_at": now,
+                "poses": poses,
+            }
+        )
+        self.snapshot_pub.publish(message)
+
     def log_poses(self):
         snapshot = self.get_snapshot()
 
@@ -95,13 +125,14 @@ class PoseGrabNode(Node):
             pose = snapshot.get(bot_name)
 
             if pose is None:
-                self.log_.warn(f"{bot_name}: missing or stale")
+                self.log_.warn(f"{bot_name}: missing or stale", throttle_duration_sec=5.0)
             else:
                 self.log_.info(
                     f"{bot_name}: "
                     f"x={pose['x']:.2f} m, "
                     f"y={pose['y']:.2f} m, "
-                    f"yaw={math.degrees(pose['yaw']):.1f}°"
+                    f"yaw={math.degrees(pose['yaw']):.1f}°",
+                    throttle_duration_sec=5.0
                 )
 
 

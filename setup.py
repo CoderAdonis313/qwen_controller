@@ -27,7 +27,9 @@ setup(
     },
     entry_points={
         "console_scripts": [
-            "pose_grab = qwen_controller.pose_grab:main",
+            f"pose_grab_node = {package_name}.pose_grab_node:main",
+            f"qwen_client_node = {package_name}.qwen_client_node:main",
+            f"controller_node = {package_name}.controller_node:main",
         ],
     },
 )
