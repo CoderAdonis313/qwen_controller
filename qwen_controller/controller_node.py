@@ -31,8 +31,10 @@ class ControllerNode(Node):
         self.max_angular = 0.8
         self.heading_gate = 0.35
 
-        self.bot_names = [self.bot_prefix.replace("*", str(i)) for i in range(self.n_bots)]
-        self.cmd_vel_topics = [self.cmd_vel_prefix.replace("*", str(i)) for i in range(self.n_bots)]
+        self.bot_names = [self.bot_prefix.replace("*", str(i + 1)) for i in range(self.n_bots)]
+        self.cmd_vel_topics = [
+            self.cmd_vel_prefix.replace("*", f"{i+1}/cmd_vel") for i in range(self.n_bots)
+        ]
 
         self.pubs = {
             bot: self.create_publisher(Twist, topic, 10)

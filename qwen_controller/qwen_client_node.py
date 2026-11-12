@@ -11,6 +11,9 @@ from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
 from std_msgs.msg import String
 import os
+import cv2
+import base64
+import time
 
 
 class QwenClientNode(Node):
@@ -25,6 +28,7 @@ class QwenClientNode(Node):
         self.api_url = f"http://{QWEN_HOST}:{QWEN_PORT}/v1/chat/completions"
         self.api_key = QWEN_API_KEY
         self.model = QWEN_MODEL
+        self.cam_id = 0
 
         self.snapshot_timeout = 1.0
         plan_topic = '/qwen/validated_plan'
@@ -57,8 +61,42 @@ class QwenClientNode(Node):
             target=self.read_input,
             daemon=True,
         ).start()
-
+        self.load_cam()
         self.get_logger().info("Qwen client ready")
+
+    def load_cam(self):
+        self.cam = cv2.VideoCapture(self.cam_id)
+        if not self.cam.isOpened():
+            raise RuntimeError(f"Could not open camera {self.cam_id}")
+
+        self.cam.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        self.cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        self.cam.set(cv2.CAP_PROP_FPS, 15)
+        
+
+    def capture_image(self):
+        success, frame = self.cam.read()
+        # # Allow exposure and autofocus to settle.
+        # for _ in range(10):
+        #     success, frame = self.cam.read()
+        #     time.sleep(0.05)
+
+        if not success:
+            raise RuntimeError("Could not capture camera frame")
+
+        success, encoded = cv2.imencode(
+            ".jpg",
+            frame,  # type: ignore
+            [cv2.IMWRITE_JPEG_QUALITY, 85],
+        )
+
+        if not success:
+            raise RuntimeError("Could not encode camera frame")
+
+        base64_img = base64.b64encode(encoded).decode("utf-8")
+        self.get_logger().info(f'CAM IMG: {len(base64_img)}')
+        return base64_img
+
 
     def load_arena(self, path):
         with path.open("r", encoding="utf-8") as file:
@@ -136,7 +174,8 @@ class QwenClientNode(Node):
             return
 
         try:
-            plan = self.call_qwen(instruction)
+            image_base64 = self.capture_image()
+            plan = self.call_qwen(instruction, image_base64)
             self.validate_plan(plan)
         except (RuntimeError, ValueError) as exc:
             self.get_logger().error(str(exc))
@@ -148,11 +187,12 @@ class QwenClientNode(Node):
         message.data = json.dumps(plan)
         self.plan_publisher.publish(message)
 
-    def call_qwen(self, instruction):
+    def call_qwen(self, instruction, img):
         prompt_data = {
             "instruction": instruction,
             "current_poses": self.poses,
             "arena": self.arena,
+            "image": img
         }
 
         system_prompt = (
@@ -161,8 +201,12 @@ class QwenClientNode(Node):
             "All coordinates must be inside the arena bounds. "
             "Return JSON only in this format: "
             '{"goals":[{"bot":"robot_name",'
+            '"thought": "<your response>",'
             '"waypoints":[{"x":0.0,"y":0.0}]}]}. '
             "The goals array is the robot execution order."
+            "You can return multiple waypoints, if user describes a complex path, like a circle , which may require 10-20 waypoints"
+            "You should return what you understood from the user prompt and your response in thought field in output json"
+            "You can use camera image to identify which turtlebot is being referred to using color"
         )
 
         body = {
@@ -238,6 +282,10 @@ class QwenClientNode(Node):
 
             bot = goal.get("bot")
             waypoints = goal.get("waypoints")
+            thought = goal.get("thought")
+
+            if thought is None:
+                raise ValueError("No explaination from qwen")
 
             if bot not in self.poses:
                 raise ValueError(f"Unknown robot: {bot}")
@@ -289,6 +337,7 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
+        node.cam.release()
         node.destroy_node()
 
         if rclpy.ok():
