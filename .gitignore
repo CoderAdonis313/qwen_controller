@@ -1,5 +1,8 @@
 .vscode/
 __pycache__/
+build/
+install/
+log/
 
 # Important please omit !!!!
 .env
