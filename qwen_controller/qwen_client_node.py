@@ -26,6 +26,7 @@ class QwenClientNode(Node):
         self.api_url = f"http://{QWEN_HOST}:{QWEN_PORT}/v1/chat/completions"
         self.api_key = QWEN_API_KEY
         self.model = QWEN_MODEL
+        self.n_chat_history = 6
 
         self.snapshot_timeout = 1.0
         plan_topic = "/qwen/validated_plan"
@@ -40,8 +41,14 @@ class QwenClientNode(Node):
         self.poses = {}
         self.last_snapshot_time = None
         self.instructions = queue.Queue()
+        self.history = []
+        self.pending_plan = None
 
-        self.cam_client = self.create_client(srv_name="/qwen/get_image", srv_type=Trigger)
+        self.cam_client = self.create_client(
+            srv_name="/qwen/get_image",
+            srv_type=Trigger,
+            # extra line
+        )
 
         self.create_subscription(
             msg_type=String,
@@ -127,22 +134,53 @@ class QwenClientNode(Node):
                 message = "No camera response" if response is None else response.message
                 raise RuntimeError(message)
 
-            plan = self.call_qwen(
+            result = self.call_qwen(
                 self.pending_instruction,
                 response.message,
             )
-            self.validate_plan(plan)
 
-            self.log_.info("Validated plan:\n" + json.dumps(plan, indent=2))
+            if not isinstance(result, dict):
+                raise ValueError("Qwen response must be a JSON object")
 
-            plan_message = String()
-            plan_message.data = json.dumps(plan)
-            self.plan_publisher.publish(plan_message)
+            response_text = result.get("response")
+            goals = result.get("goals")
 
-            thought = plan["goals"][0]["thought"]
+            if not isinstance(response_text, str) or not response_text.strip():
+                raise ValueError("Qwen response needs a response string")
+
+            if not isinstance(goals, list):
+                raise ValueError("Qwen response needs a goals list")
+
+            if goals:
+                self.validate_plan(result)
+                self.pending_plan = result
+
+                self.log_.info("Plan validated and stored:\n" + json.dumps(result, indent=2))
+                self.log_.info("Type 'execute' to send this plan to the controller")
+            else:
+                self.pending_plan = None
+                self.log_.info(f"Qwen response: {response_text}")
+
+            # Save only text in the conversation history.
+            # Do not keep old base64 images.
+            self.history.append(
+                {
+                    "role": "user",
+                    "content": self.pending_instruction,
+                }
+            )
+            self.history.append(
+                {
+                    "role": "assistant",
+                    "content": json.dumps(result),
+                }
+            )
+
+            # Keep the five most recent user/assistant exchanges.
+            self.history = self.history[-self.n_chat_history:]
 
             response_message = String()
-            response_message.data = thought
+            response_message.data = response_text
             self.res_publisher.publish(response_message)
 
         except (RuntimeError, ValueError, KeyError) as exc:
@@ -172,6 +210,18 @@ class QwenClientNode(Node):
         except queue.Empty:
             return
 
+        command = instruction.lower()
+
+        if command == "reset":
+            self.history.clear()
+            self.pending_plan = None
+            self.log_.info("Conversation and stored plan cleared")
+            return
+
+        if command == "execute":
+            self.execute_pending_plan()
+            return
+
         if not self.snapshot_is_fresh():
             self.log_.error("Instruction rejected: pose snapshot is stale")
             return
@@ -184,6 +234,8 @@ class QwenClientNode(Node):
             self.log_.error("Camera service is unavailable")
             return
 
+        # A new Qwen instruction invalidates the previously stored plan.
+        self.pending_plan = None
         self.req_in_progress = True
         self.pending_instruction = instruction
 
@@ -198,17 +250,22 @@ class QwenClientNode(Node):
         }
 
         system_prompt = (
-            "Create planar waypoint goals for mobile robots. "
-            "Use only robot names from current_poses. "
-            "All coordinates must be inside the arena bounds. "
+            "You are controlling tracked mobile robots in a bounded arena. "
+            "Use the camera image, current_poses, arena bounds, user instruction, "
+            "and previous conversation to answer the user. "
             "Return JSON only in this format: "
-            '{"goals":[{"bot":"robot_name",'
-            '"thought": "<your response>",'
-            '"waypoints":[{"x":0.0,"y":0.0}]}]}. '
-            "The goals array is the robot execution order."
-            "You can return multiple waypoints, if user describes a complex path, like a circle , which may require 10-20 waypoints"
-            "You should return what you understood from the user prompt and your response in thought field in output json"
-            "You can use camera image to identify which turtlebot is being referred to using color"
+            '{"response":"your answer","goals":[]}. '
+            "For questions about the scene, explain what you see in response and "
+            "return an empty goals list. "
+            "For motion-planning requests, explain the plan in response and return "
+            "goals in this format: "
+            '{"response":"plan explanation","goals":['
+            '{"bot":"robot_name","waypoints":[{"x":0.0,"y":0.0}]}]}. '
+            "Use only robot names from current_poses. "
+            "Every waypoint must be inside the arena bounds. "
+            "The goals list defines robot execution order. "
+            "Complex paths may use multiple waypoints. "
+            "Do not claim that a plan has been executed."
         )
 
         body = {
@@ -218,6 +275,7 @@ class QwenClientNode(Node):
                     "role": "system",
                     "content": system_prompt,
                 },
+                *self.history,
                 {
                     "role": "user",
                     "content": [
@@ -276,6 +334,33 @@ class QwenClientNode(Node):
         ) as exc:
             raise RuntimeError(f"Invalid vLLM response: {exc}") from exc
 
+    def execute_pending_plan(self):
+        if self.pending_plan is None:
+            self.log_.error("There is no stored plan to execute")
+            return
+
+        if not self.snapshot_is_fresh():
+            self.log_.error("Cannot execute: pose snapshot is stale")
+            return
+
+        if not self.poses:
+            self.log_.error("Cannot execute: no tracked robots")
+            return
+
+        try:
+            self.validate_plan(self.pending_plan)
+        except ValueError as exc:
+            self.log_.error(f"Stored plan is no longer valid: {exc}")
+            self.pending_plan = None
+            return
+
+        plan_message = String()
+        plan_message.data = json.dumps(self.pending_plan)
+        self.plan_publisher.publish(plan_message)
+
+        self.log_.info("Stored plan sent to controller")
+        self.pending_plan = None
+
     def validate_plan(self, plan):
         if not isinstance(plan, dict):
             raise ValueError("Plan must be an object")
@@ -293,10 +378,6 @@ class QwenClientNode(Node):
 
             bot = goal.get("bot")
             waypoints = goal.get("waypoints")
-            thought = goal.get("thought")
-
-            if thought is None:
-                raise ValueError("No explaination from qwen")
 
             if bot not in self.poses:
                 raise ValueError(f"Unknown robot: {bot}")
@@ -350,7 +431,7 @@ def main(args=None):
     finally:
         node.destroy_node()
 
-        if rclpy.ok(): # type: ignore
+        if rclpy.ok():  # type: ignore
             rclpy.shutdown()
 
 

@@ -1,15 +1,18 @@
 import json
 import math
-
 import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from std_msgs.msg import Empty, String
+from pathlib import Path
+from ament_index_python.packages import get_package_share_directory
 
 
 class ControllerNode(Node):
     def __init__(self):
         super().__init__("controller_node")
+        arena_path = Path(get_package_share_directory("qwen_controller")) / "config" / "arena.json"
+        self.bounds = self.load_arena_bounds(arena_path)
 
         self.bot_prefix = str(self.declare_parameter("bot_prefix", "").value)
         self.cmd_vel_prefix = str(
@@ -77,15 +80,27 @@ class ControllerNode(Node):
         self.log_ = self.get_logger()
         self.log_.info("Controller ready")
 
+
     def on_snapshot(self, message):
         try:
             data = json.loads(message.data)
+
+            if not isinstance(data, dict):
+                raise ValueError("snapshot must be an object")
+
             poses = data["poses"]
+
+            if not isinstance(poses, dict):
+                raise ValueError("poses must be an object")
+
             validated = {}
 
             for bot, pose in poses.items():
                 if bot not in self.pubs:
                     continue
+
+                if not isinstance(pose, dict):
+                    raise ValueError(f"Invalid pose for {bot}")
 
                 if not all(self.is_number(pose.get(name)) for name in ("x", "y", "yaw")):
                     raise ValueError(f"Invalid pose for {bot}")
@@ -104,7 +119,9 @@ class ControllerNode(Node):
             TypeError,
             ValueError,
             json.JSONDecodeError,
-        ):
+        ) as exc:
+            self.log_.warning(f"Rejected pose snapshot: {exc}")
+
             if self.goals:
                 self.stop("invalid pose snapshot")
 
@@ -132,6 +149,9 @@ class ControllerNode(Node):
         self.log_.info(f"Accepted {len(goals)} robot goal(s)")
 
     def validate_plan(self, plan):
+        if not isinstance(plan, dict):
+            raise ValueError("plan must be an object")
+
         goals = plan.get("goals")
 
         if not isinstance(goals, list) or not goals:
@@ -140,6 +160,9 @@ class ControllerNode(Node):
         planned_bots = set()
 
         for goal in goals:
+            if not isinstance(goal, dict):
+                raise ValueError("each goal must be an object")
+
             bot = goal.get("bot")
             waypoints = goal.get("waypoints")
 
@@ -155,14 +178,54 @@ class ControllerNode(Node):
             planned_bots.add(bot)
 
             for waypoint in waypoints:
-                if not self.is_number(waypoint.get("x")):
+                if not isinstance(waypoint, dict):
+                    raise ValueError(f"Invalid waypoint for {bot}")
+
+                x = waypoint.get("x")
+                y = waypoint.get("y")
+
+                if not self.is_number(x):
                     raise ValueError(f"Invalid x goal for {bot}")
 
-                if not self.is_number(waypoint.get("y")):
+                if not self.is_number(y):
                     raise ValueError(f"Invalid y goal for {bot}")
+
+                if not self.bounds["x_min"] <= x <= self.bounds["x_max"]:
+                    raise ValueError(f"{bot} x goal is outside arena")
+
+                if not self.bounds["y_min"] <= y <= self.bounds["y_max"]:
+                    raise ValueError(f"{bot} y goal is outside arena")
 
         return goals
 
+    def load_arena_bounds(self, path):
+        with path.open("r", encoding="utf-8") as file:
+            arena = json.load(file)
+
+        if not isinstance(arena, dict):
+            raise RuntimeError("arena.json must contain an object")
+
+        bounds = arena.get("bounds")
+        required = ("x_min", "x_max", "y_min", "y_max")
+
+        if not isinstance(bounds, dict):
+            raise RuntimeError("arena.json needs a bounds object")
+
+        if any(
+            not self.is_number(bounds.get(name))
+            for name in required
+        ):
+            raise RuntimeError("arena bounds must be finite numbers")
+
+        if bounds["x_min"] >= bounds["x_max"]:
+            raise RuntimeError("x_min must be less than x_max")
+
+        if bounds["y_min"] >= bounds["y_max"]:
+            raise RuntimeError("y_min must be less than y_max")
+
+        return bounds
+
+   
     def control_step(self):
         if not self.goals:
             return
