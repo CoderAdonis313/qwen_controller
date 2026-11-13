@@ -5,7 +5,6 @@ import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
-import textwrap
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
@@ -188,8 +187,10 @@ class QwenClientNode(Node):
 
     def send_text_prompt(self, prompt):
         response_message = String()
-        wrap_prompt = f"User: {self.pending_instruction} \n Qwen: {prompt}"
-        response_message.data = textwrap.fill(wrap_prompt, width=50)
+        response_message.data = (
+            f"User: {self.pending_instruction}\n"
+            f"Qwen: {prompt}"
+        )
         self.res_publisher.publish(response_message)
 
     def read_input(self):
