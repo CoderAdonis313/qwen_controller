@@ -22,6 +22,9 @@ vllm serve $QWEN_MODEL \
   --host $QWEN_HOST \
   --port $QWEN_PORT \
   --api-key "$QWEN_API_KEY" \
-  --max-model-len 16384 \
+  --max-model-len 4096 \
   --gpu-memory-utilization 0.85 \
-  --limit-mm-per-prompt '{"image":1,"video":0}'
+  --limit-mm-per-prompt '{"image":1,"video":0}' \
+  --api-server-count 10 \
+  --disable-log-stats \
+#   --headless \
