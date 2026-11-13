@@ -68,7 +68,7 @@ def generate_launch_description():
         [
             pose_grab,
             controller,
-            # cam_capture,
+            cam_capture,
             # extra line
         ]
     )
