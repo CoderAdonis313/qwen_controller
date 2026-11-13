@@ -1,0 +1,33 @@
+{
+  "camera": "see3cam_cameraParams_cam2_original",
+  "camera_matrix": [
+    [
+      1040.40010080619,
+      0,
+      958.08189560515279
+    ],
+    [
+      0,
+      1041.4550346891765,
+      571.09996106417975
+    ],
+    [
+      0,
+      0,
+      1
+    ]
+  ],
+  "distortion_coefficients": [
+    -0.33364806002801978,
+    0.12768617223446505,
+    0,
+    0,
+    -0.024587148903091164
+  ],
+  "distortion_model": "plumb_bob",
+  "img_size": [
+    1920,
+    1080
+  ],
+  "avg_reprojection_error": 0.1939249564883018
+}

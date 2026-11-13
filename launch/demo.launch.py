@@ -5,7 +5,7 @@ import time
 
 
 def generate_launch_description():
-    VID_DIR = Path.home() / "qwen_controller_videes"
+    VID_DIR = Path.home() / "qwen_controller_videos"
     VID_DIR.mkdir(parents=True, exist_ok=True)
     vid_file = str(VID_DIR / f"qwen_run_{int(time.time())}.mp4")
 
@@ -57,8 +57,8 @@ def generate_launch_description():
                 "request_image_service": request_image_service,
                 "response_topic": response_topic,
                 "save_path": vid_file,
+                "calib_file": "see_cam2_1080p_raw_calib.json",
                 "cam_id": 0,
-                "res": [1920, 1080],
                 "fps": 30,
             }
         ],
@@ -68,7 +68,7 @@ def generate_launch_description():
         [
             pose_grab,
             controller,
-            cam_capture,
+            # cam_capture,
             # extra line
         ]
     )
