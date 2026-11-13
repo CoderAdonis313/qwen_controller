@@ -12,4 +12,3 @@ set +a
 echo "INFO: Running the node here"
 ros2 run qwen_controller qwen_client_node
 
-# Please run demo.launch.py in a separate file !!!!

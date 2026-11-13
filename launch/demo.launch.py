@@ -1,11 +1,19 @@
 from launch import LaunchDescription
 from launch_ros.actions import Node
+from pathlib import Path
+import time
 
 
 def generate_launch_description():
+    VID_DIR = Path.home() / "qwen_controller_videes"
+    VID_DIR.mkdir(parents=True, exist_ok=True)
+    vid_file = str(VID_DIR / f"qwen_run_{int(time.time())}.mp4")
+
     snapshot_topic = "/qwen/pose_snapshot"
     plan_topic = "/qwen/validated_plan"
     cancel_topic = "/qwen/cancel"
+    request_image_service = "/qwen/get_image"
+    response_topic = "/qwen/response_text"
 
     pose_grab = Node(
         package="qwen_controller",
@@ -34,7 +42,24 @@ def generate_launch_description():
                 "cmd_vel_prefix": "TB*",
                 "plan_topic": plan_topic,
                 "snapshot_topic": snapshot_topic,
-                'cancel_topic': cancel_topic
+                "cancel_topic": cancel_topic,
+            }
+        ],
+    )
+
+    cam_capture = Node(
+        package="qwen_controller",
+        executable="cam_node",
+        name="cam_node",
+        output="screen",
+        parameters=[
+            {
+                "request_image_service": request_image_service,
+                "response_topic": response_topic,
+                "save_path": vid_file,
+                "cam_id": 0,
+                "res": [1920, 1080],
+                "fps": 30,
             }
         ],
     )
@@ -42,6 +67,8 @@ def generate_launch_description():
     return LaunchDescription(
         [
             pose_grab,
-            controller
+            controller,
+            # cam_capture,
+            # extra line
         ]
     )

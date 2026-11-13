@@ -11,9 +11,7 @@ from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
 from std_msgs.msg import String
 import os
-import cv2
-import base64
-import time
+from std_srvs.srv import Trigger
 
 
 class QwenClientNode(Node):
@@ -28,75 +26,48 @@ class QwenClientNode(Node):
         self.api_url = f"http://{QWEN_HOST}:{QWEN_PORT}/v1/chat/completions"
         self.api_key = QWEN_API_KEY
         self.model = QWEN_MODEL
-        self.cam_id = 0
 
         self.snapshot_timeout = 1.0
-        plan_topic = '/qwen/validated_plan'
-        snapshot_topic = '/qwen/pose_snapshot'
+        plan_topic = "/qwen/validated_plan"
+        snapshot_topic = "/qwen/pose_snapshot"
 
         if not self.api_key:
             raise RuntimeError("QWEN_API_KEY is not set")
 
+        self.req_in_progress = False
+        self.pending_instruction = None
         self.arena = self.load_arena(arena_path)
         self.poses = {}
         self.last_snapshot_time = None
         self.instructions = queue.Queue()
 
+        self.cam_client = self.create_client(srv_name="/qwen/get_image", srv_type=Trigger)
+
         self.create_subscription(
-            String,
-            snapshot_topic,  # type: ignore
-            self.on_snapshot,
-            10,
+            msg_type=String,
+            topic=snapshot_topic,  # type: ignore
+            callback=self.on_snapshot,
+            qos_profile=10,
         )
 
         self.plan_publisher = self.create_publisher(
-            String,
-            plan_topic,  # type: ignore
-            10,
+            msg_type=String,
+            topic=plan_topic,  # type: ignore
+            qos_profile=10,
+        )
+
+        self.res_publisher = self.create_publisher(
+            msg_type=String, topic="/qwen/response_text", qos_profile=10
         )
 
         self.create_timer(0.1, self.process_instruction)
+        self.log_ = self.get_logger()
+        self.log_.info("Qwen client ready")
 
         threading.Thread(
             target=self.read_input,
             daemon=True,
         ).start()
-        self.load_cam()
-        self.get_logger().info("Qwen client ready")
-
-    def load_cam(self):
-        self.cam = cv2.VideoCapture(self.cam_id)
-        if not self.cam.isOpened():
-            raise RuntimeError(f"Could not open camera {self.cam_id}")
-
-        self.cam.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-        self.cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-        self.cam.set(cv2.CAP_PROP_FPS, 15)
-        
-
-    def capture_image(self):
-        success, frame = self.cam.read()
-        # # Allow exposure and autofocus to settle.
-        # for _ in range(10):
-        #     success, frame = self.cam.read()
-        #     time.sleep(0.05)
-
-        if not success:
-            raise RuntimeError("Could not capture camera frame")
-
-        success, encoded = cv2.imencode(
-            ".jpg",
-            frame,  # type: ignore
-            [cv2.IMWRITE_JPEG_QUALITY, 85],
-        )
-
-        if not success:
-            raise RuntimeError("Could not encode camera frame")
-
-        base64_img = base64.b64encode(encoded).decode("utf-8")
-        self.get_logger().info(f'CAM IMG: {len(base64_img)}')
-        return base64_img
-
 
     def load_arena(self, path):
         with path.open("r", encoding="utf-8") as file:
@@ -146,10 +117,43 @@ class QwenClientNode(Node):
             self.last_snapshot_time = self.get_clock().now().nanoseconds * 1e-9
 
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            self.get_logger().warning(f"Rejected pose snapshot: {exc}")
+            self.log_.warning(f"Rejected pose snapshot: {exc}")
+
+    def on_camera_image(self, future):
+        try:
+            response = future.result()
+
+            if response is None or not response.success:
+                message = "No camera response" if response is None else response.message
+                raise RuntimeError(message)
+
+            plan = self.call_qwen(
+                self.pending_instruction,
+                response.message,
+            )
+            self.validate_plan(plan)
+
+            self.log_.info("Validated plan:\n" + json.dumps(plan, indent=2))
+
+            plan_message = String()
+            plan_message.data = json.dumps(plan)
+            self.plan_publisher.publish(plan_message)
+
+            thought = plan["goals"][0]["thought"]
+
+            response_message = String()
+            response_message.data = thought
+            self.res_publisher.publish(response_message)
+
+        except (RuntimeError, ValueError, KeyError) as exc:
+            self.log_.error(str(exc))
+
+        finally:
+            self.req_in_progress = False
+            self.pending_instruction = None
 
     def read_input(self):
-        while rclpy.ok():
+        while rclpy.ok():  # type: ignore
             try:
                 instruction = input("instruction> ").strip()
             except (EOFError, KeyboardInterrupt):
@@ -160,39 +164,37 @@ class QwenClientNode(Node):
 
     # Looping function
     def process_instruction(self):
+        if self.req_in_progress:
+            return
+
         try:
             instruction = self.instructions.get_nowait()
         except queue.Empty:
             return
 
         if not self.snapshot_is_fresh():
-            self.get_logger().error("Instruction rejected: pose snapshot is stale")
+            self.log_.error("Instruction rejected: pose snapshot is stale")
             return
 
         if not self.poses:
-            self.get_logger().error("Instruction rejected: no tracked robots")
+            self.log_.error("Instruction rejected: no tracked robots")
             return
 
-        try:
-            image_base64 = self.capture_image()
-            plan = self.call_qwen(instruction, image_base64)
-            self.validate_plan(plan)
-        except (RuntimeError, ValueError) as exc:
-            self.get_logger().error(str(exc))
+        if not self.cam_client.service_is_ready():
+            self.log_.error("Camera service is unavailable")
             return
 
-        self.get_logger().info("Validated plan:\n" + json.dumps(plan, indent=2))
+        self.req_in_progress = True
+        self.pending_instruction = instruction
 
-        message = String()
-        message.data = json.dumps(plan)
-        self.plan_publisher.publish(message)
+        future = self.cam_client.call_async(Trigger.Request())
+        future.add_done_callback(self.on_camera_image)
 
     def call_qwen(self, instruction, img):
         prompt_data = {
             "instruction": instruction,
             "current_poses": self.poses,
             "arena": self.arena,
-            "image": img
         }
 
         system_prompt = (
@@ -218,7 +220,16 @@ class QwenClientNode(Node):
                 },
                 {
                     "role": "user",
-                    "content": json.dumps(prompt_data),
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(prompt_data),
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": ("data:image/jpeg;base64," + img)},
+                        },
+                    ],
                 },
             ],
             "temperature": 0.1,
@@ -337,10 +348,9 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        node.cam.release()
         node.destroy_node()
 
-        if rclpy.ok():
+        if rclpy.ok(): # type: ignore
             rclpy.shutdown()
 
 

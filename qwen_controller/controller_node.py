@@ -74,7 +74,8 @@ class ControllerNode(Node):
 
         self.create_timer(0.05, self.control_step)
         self.stop_all()
-        self.get_logger().info("Controller ready")
+        self.log_ = self.get_logger()
+        self.log_.info("Controller ready")
 
     def on_snapshot(self, message):
         try:
@@ -128,7 +129,7 @@ class ControllerNode(Node):
         self.goal_index = 0
         self.waypoint_index = 0
 
-        self.get_logger().info(f"Accepted {len(goals)} robot goal(s)")
+        self.log_.info(f"Accepted {len(goals)} robot goal(s)")
 
     def validate_plan(self, plan):
         goals = plan.get("goals")
@@ -223,7 +224,7 @@ class ControllerNode(Node):
         if self.waypoint_index < len(goal["waypoints"]):
             return
 
-        self.get_logger().info(f"{goal['bot']} completed its goal")
+        self.log_.info(f"{goal['bot']} completed its goal")
 
         self.goal_index += 1
         self.waypoint_index = 0
@@ -248,9 +249,9 @@ class ControllerNode(Node):
         self.waypoint_index = 0
 
         if warning:
-            self.get_logger().warning(reason)
+            self.log_.warning(reason)
         else:
-            self.get_logger().info(reason)
+            self.log_.info(reason)
 
     def stop_all(self):
         for bot in self.pubs:
