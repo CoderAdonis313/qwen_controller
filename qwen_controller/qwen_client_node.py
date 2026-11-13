@@ -5,7 +5,7 @@ import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
-
+import textwrap
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
@@ -26,7 +26,7 @@ class QwenClientNode(Node):
         self.api_url = f"http://{QWEN_HOST}:{QWEN_PORT}/v1/chat/completions"
         self.api_key = QWEN_API_KEY
         self.model = QWEN_MODEL
-        self.n_chat_history = 6
+        self.n_chat_history = 10
 
         self.snapshot_timeout = 1.0
         plan_topic = "/qwen/validated_plan"
@@ -175,13 +175,9 @@ class QwenClientNode(Node):
                     "content": json.dumps(result),
                 }
             )
-
             # Keep the five most recent user/assistant exchanges.
-            self.history = self.history[-self.n_chat_history:]
-
-            response_message = String()
-            response_message.data = response_text
-            self.res_publisher.publish(response_message)
+            self.history = self.history[-self.n_chat_history :]
+            self.send_text_prompt(response_text)
 
         except (RuntimeError, ValueError, KeyError) as exc:
             self.log_.error(str(exc))
@@ -189,6 +185,12 @@ class QwenClientNode(Node):
         finally:
             self.req_in_progress = False
             self.pending_instruction = None
+
+    def send_text_prompt(self, prompt):
+        response_message = String()
+        wrap_prompt = f"User: {self.pending_instruction} \n Qwen: {prompt}"
+        response_message.data = textwrap.fill(wrap_prompt, width=50)
+        self.res_publisher.publish(response_message)
 
     def read_input(self):
         while rclpy.ok():  # type: ignore
