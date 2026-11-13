@@ -71,15 +71,12 @@ class ControllerNode(Node):
         self.poses = {}
         self.last_snapshot_time = None
 
-        self.goals = []
-        self.goal_index = 0
-        self.waypoint_index = 0
+        self.active_goals = {}
 
         self.create_timer(0.05, self.control_step)
         self.stop_all()
         self.log_ = self.get_logger()
         self.log_.info("Controller ready")
-
 
     def on_snapshot(self, message):
         try:
@@ -122,7 +119,7 @@ class ControllerNode(Node):
         ) as exc:
             self.log_.warning(f"Rejected pose snapshot: {exc}")
 
-            if self.goals:
+            if self.active_goals:
                 self.stop("invalid pose snapshot")
 
     def on_plan(self, message):
@@ -141,12 +138,22 @@ class ControllerNode(Node):
             self.stop("pose snapshot is stale")
             return
 
-        self.stop_all()
-        self.goals = goals
-        self.goal_index = 0
-        self.waypoint_index = 0
+        for goal in goals:
+            if goal["bot"] not in self.poses:
+                self.stop(f"tracking is stale for {goal['bot']}")
+                return
 
-        self.log_.info(f"Accepted {len(goals)} robot goal(s)")
+        self.stop_all()
+
+        self.active_goals = {
+            goal["bot"]: {
+                "waypoints": goal["waypoints"],
+                "index": 0,
+            }
+            for goal in goals
+        }
+
+        self.log_.info(f"Starting {len(self.active_goals)} " "robot goal(s) simultaneously")
 
     def validate_plan(self, plan):
         if not isinstance(plan, dict):
@@ -211,10 +218,7 @@ class ControllerNode(Node):
         if not isinstance(bounds, dict):
             raise RuntimeError("arena.json needs a bounds object")
 
-        if any(
-            not self.is_number(bounds.get(name))
-            for name in required
-        ):
+        if any(not self.is_number(bounds.get(name)) for name in required):
             raise RuntimeError("arena bounds must be finite numbers")
 
         if bounds["x_min"] >= bounds["x_max"]:
@@ -225,60 +229,67 @@ class ControllerNode(Node):
 
         return bounds
 
-   
     def control_step(self):
-        if not self.goals:
+        if not self.active_goals:
             return
 
         if not self.snapshot_is_fresh():
             self.stop("pose snapshot is stale")
             return
 
-        goal = self.goals[self.goal_index]
-        bot = goal["bot"]
-        pose = self.poses.get(bot)
+        completed = []
 
-        if pose is None:
-            self.stop(f"tracking is stale for {bot}")
-            return
+        for bot, goal in self.active_goals.items():
+            pose = self.poses.get(bot)
 
-        waypoint = goal["waypoints"][self.waypoint_index]
+            if pose is None:
+                self.stop(f"tracking is stale for {bot}")
+                return
 
-        dx = waypoint["x"] - pose["x"]
-        dy = waypoint["y"] - pose["y"]
-        distance = math.hypot(dx, dy)
+            waypoint = goal["waypoints"][goal["index"]]
 
-        if distance <= self.position_tolerance:
-            self.publish_zero(bot)
-            self.advance_waypoint()
-            return
+            dx = waypoint["x"] - pose["x"]
+            dy = waypoint["y"] - pose["y"]
+            distance = math.hypot(dx, dy)
 
-        target_yaw = math.atan2(dy, dx)
-        yaw_error = self.normalize_angle(target_yaw - pose["yaw"])
+            if distance <= self.position_tolerance:
+                self.publish_zero(bot)
+                goal["index"] += 1
 
-        angular = self.clamp(
-            self.angular_kp * yaw_error,
-            -self.max_angular,
-            self.max_angular,
-        )
+                if goal["index"] >= len(goal["waypoints"]):
+                    completed.append(bot)
 
-        if abs(yaw_error) > self.heading_gate:
-            linear = 0.0
-        else:
-            linear = min(
-                self.max_linear,
-                self.linear_kp * distance,
+                continue
+
+            target_yaw = math.atan2(dy, dx)
+            yaw_error = self.normalize_angle(target_yaw - pose["yaw"])
+
+            angular = self.clamp(
+                self.angular_kp * yaw_error,
+                -self.max_angular,
+                self.max_angular,
             )
 
-        for other_bot in self.bot_names:
-            if other_bot != bot:
-                self.publish_zero(other_bot)
+            if abs(yaw_error) > self.heading_gate:
+                linear = 0.0
+            else:
+                linear = min(
+                    self.max_linear,
+                    self.linear_kp * distance,
+                )
 
-        command = Twist()
-        command.linear.x = linear
-        command.angular.z = angular
+            command = Twist()
+            command.linear.x = linear
+            command.angular.z = angular
+            self.pubs[bot].publish(command)
 
-        self.pubs[bot].publish(command)
+        for bot in completed:
+            del self.active_goals[bot]
+            self.log_.info(f"{bot} completed its goal")
+
+        if not self.active_goals:
+            self.stop_all()
+            self.log_.info("plan completed")
 
     def advance_waypoint(self):
         goal = self.goals[self.goal_index]
@@ -307,9 +318,7 @@ class ControllerNode(Node):
 
     def stop(self, reason, warning=True):
         self.stop_all()
-        self.goals = []
-        self.goal_index = 0
-        self.waypoint_index = 0
+        self.active_goals = {}
 
         if warning:
             self.log_.warning(reason)

@@ -263,7 +263,7 @@ class QwenClientNode(Node):
             '{"bot":"robot_name","waypoints":[{"x":0.0,"y":0.0}]}]}. '
             "Use only robot names from current_poses. "
             "Every waypoint must be inside the arena bounds. "
-            "The goals list defines robot execution order. "
+            "All robot goals execute simultaneously. "
             "Complex paths may use multiple waypoints. "
             "Do not claim that a plan has been executed."
         )
