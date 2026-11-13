@@ -1,7 +1,7 @@
 #!/usr/bin/bash
-cd ~/Dev/ros2_codes/research_ws
+cd ~/dev/ros2_ws
 
-source /opt/ros/jazzy/setup.bash
+source /opt/ros/humble/setup.bash
 source install/setup.bash
 
 echo "INFO: Importing env variables"
