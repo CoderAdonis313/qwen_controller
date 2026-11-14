@@ -26,6 +26,7 @@ class QwenClientNode(Node):
         self.api_key = QWEN_API_KEY
         self.model = QWEN_MODEL
         self.n_chat_history = 10
+        self.debug = True
 
         self.snapshot_timeout = 1.0
         plan_topic = "/qwen/validated_plan"
@@ -196,7 +197,7 @@ class QwenClientNode(Node):
     def read_input(self):
         while rclpy.ok():  # type: ignore
             try:
-                instruction = input("instruction> ").strip()
+                instruction = input("\ninstruction> ").strip()
             except (EOFError, KeyboardInterrupt):
                 return
 
@@ -300,9 +301,13 @@ class QwenClientNode(Node):
             },
         }
 
+        json_body = json.dumps(body).encode("utf-8")
+        if self.debug:
+            self.log_.warn(f'REQ: {json_body}')
+
         request = urllib.request.Request(
             self.api_url,  # type: ignore
-            data=json.dumps(body).encode("utf-8"),
+            data=json_body,
             headers={
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
@@ -318,6 +323,8 @@ class QwenClientNode(Node):
                 result = json.loads(response.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"]
+            if self.debug:
+                self.log_.warn(f'RES: {content}')
             return json.loads(content)
 
         except urllib.error.HTTPError as exc:
