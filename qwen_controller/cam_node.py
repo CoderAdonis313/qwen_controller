@@ -9,6 +9,7 @@ from pathlib import Path
 from ament_index_python import get_package_share_directory
 import json
 import numpy as np
+import textwrap
 
 
 class CameraNode(Node):
@@ -121,20 +122,35 @@ class CameraNode(Node):
         self.latest_frame = frame_undistort.copy()
         # Write the annotated image to video.
         annotated = frame_undistort.copy()
-        new_h, new_w, _ = annotated.shape
+        # new_h, new_w, _ = annotated.shape
 
-        cv2.putText(
-            annotated,
-            self.response_text[:100],
-            (new_w // 2 - 100, new_h - 15),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.7,
-            (0, 0, 0),
-            2,
-            cv2.LINE_AA,
-        )
-
+        self.draw_wrapped_text(annotated, self.response_text)
         self.writer.write(annotated)
+
+    def draw_wrapped_text(self, frame, text, width=50):
+        # Ensure User and Qwen begin on separate lines.
+        text = text.replace("User:", "\nUser:")
+        text = text.replace("Qwen:", "\nQwen:")
+
+        lines = []
+        for section in text.splitlines():
+            lines.extend(textwrap.wrap(section.strip(), width=width))
+
+        line_height = 25
+        y = frame.shape[0] - 15 - line_height * (len(lines) - 1)
+
+        for line in lines:
+            cv2.putText(
+                frame,
+                line,
+                (20, y),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (0, 0, 0),
+                2,
+                cv2.LINE_AA,
+            )
+            y += line_height
 
     def on_image_request(self, _request, response):
         success, encoded = cv2.imencode(
