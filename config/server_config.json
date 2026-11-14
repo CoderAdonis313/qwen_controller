@@ -1,0 +1,29 @@
+{
+  "current_profile": "gemini",
+  "profiles": {
+    "qwen": {
+      "base_url": "http://192.168.0.154:8000/v1",
+      "model": "Qwen/Qwen3-VL-4B-Thinking-FP8",
+      "timeout_seconds": 60,
+      "request": {
+        "temperature": 0.1,
+        "max_tokens": 1024,
+        "response_format": {
+          "type": "json_object"
+        }
+      }
+    },
+    "gemini": {
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-robotics-er-2-preview",
+      "timeout_seconds": 60,
+      "request": {
+        "max_tokens": 2048,
+        "response_format": {
+          "type": "json_object"
+        }
+      }
+    }, 
+    "qwen_offline": {}
+  }
+}

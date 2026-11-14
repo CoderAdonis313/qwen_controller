@@ -17,11 +17,11 @@ source "$ENV_FILE"
 set +a
 
 
-echo "INFO: Starting the $QWEN_MODEL server"
-vllm serve $QWEN_MODEL \
-  --host $QWEN_HOST \
-  --port $QWEN_PORT \
-  --api-key "$QWEN_API_KEY" \
+echo "INFO: Starting the $MODEL server"
+vllm serve $MODEL \
+  --host $HOST \
+  --port $PORT \
+  --api-key "$API_KEY" \
   --max-model-len 4096 \
   --gpu-memory-utilization 0.9 \
   --limit-mm-per-prompt '{"image":1,"video":0}' \

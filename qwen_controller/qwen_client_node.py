@@ -17,14 +17,15 @@ class QwenClientNode(Node):
     def __init__(self):
         super().__init__("qwen_client_node")
         arena_path = Path(get_package_share_directory("qwen_controller")) / "config" / "arena.json"
+        settings_path = (
+            Path(get_package_share_directory("qwen_controller")) / "config" / "server_config.json"
+        )
 
-        QWEN_HOST = os.environ["QWEN_HOST"]
-        QWEN_PORT = os.environ["QWEN_PORT"]
-        QWEN_MODEL = os.environ["QWEN_MODEL"]
-        QWEN_API_KEY = os.environ["QWEN_API_KEY"]
-        self.api_url = f"http://{QWEN_HOST}:{QWEN_PORT}/v1/chat/completions"
-        self.api_key = QWEN_API_KEY
-        self.model = QWEN_MODEL
+        self.api_key = os.environ["API_KEY"]
+        if not self.api_key:
+            raise RuntimeError("API key is missing")
+
+        self.load_settings(settings_path)
         self.n_chat_history = 10
         self.debug = True
 
@@ -94,8 +95,28 @@ class QwenClientNode(Node):
 
         if bounds["y_min"] >= bounds["y_max"]:
             raise RuntimeError("y_min must be less than y_max")
-
         return arena
+
+    def load_settings(self, path):
+        with path.open("r", encoding="utf-8") as file:
+            settings = json.load(file)
+            model_name = settings['current_profile']
+
+            if model_name not in settings['profiles'].keys():
+                raise RuntimeError('Model name unknown')
+
+            if model_name == "qwen_offline":
+                QWEN_HOST = os.environ["HOST"]
+                QWEN_PORT = os.environ["PORT"]
+                QWEN_MODEL = os.environ["MODEL"]
+                api_base = f"http://{QWEN_HOST}:{QWEN_PORT}/v1"
+                self.model = QWEN_MODEL
+            else:
+                model_config = settings['profiles'][model_name]
+                api_base = model_config["base_url"]
+                self.model = model_config["model"]
+
+            self.api_url = api_base + "/chat/completions"
 
     def on_snapshot(self, message):
         try:
@@ -188,10 +209,7 @@ class QwenClientNode(Node):
 
     def send_text_prompt(self, prompt):
         response_message = String()
-        response_message.data = (
-            f"User: {self.pending_instruction}\n"
-            f"Qwen: {prompt}"
-        )
+        response_message.data = f"User: {self.pending_instruction}\n" f"Qwen: {prompt}"
         self.res_publisher.publish(response_message)
 
     def read_input(self):
@@ -301,9 +319,15 @@ class QwenClientNode(Node):
             },
         }
 
+        json_body = json.dumps(body).encode("utf-8")
+        if self.debug:
+            # self.log_.warn(f'REQ: {json_body}')
+            with open("/home/abhinav/text_body.txt", "w+") as f:
+                f.write(str(json_body))
+
         request = urllib.request.Request(
             self.api_url,  # type: ignore
-            data=json.dumps(body).encode("utf-8"),
+            data=json_body,
             headers={
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
@@ -320,7 +344,7 @@ class QwenClientNode(Node):
 
             content = result["choices"][0]["message"]["content"]
             if self.debug:
-                self.log_.warn(f'RES: {content}')
+                self.log_.warn(f"RES: {content}")
             return json.loads(content)
 
         except urllib.error.HTTPError as exc:
