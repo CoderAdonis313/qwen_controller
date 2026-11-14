@@ -8,7 +8,7 @@ from pathlib import Path
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import String, Empty
 import os
 from std_srvs.srv import Trigger
 
@@ -17,20 +17,24 @@ class QwenClientNode(Node):
     def __init__(self):
         super().__init__("qwen_client_node")
         arena_path = Path(get_package_share_directory("qwen_controller")) / "config" / "arena.json"
+        settings_path = (
+            Path(get_package_share_directory("qwen_controller")) / "config" / "server_config.json"
+        )
 
-        QWEN_HOST = os.environ["QWEN_HOST"]
-        QWEN_PORT = os.environ["QWEN_PORT"]
-        QWEN_MODEL = os.environ["QWEN_MODEL"]
-        QWEN_API_KEY = os.environ["QWEN_API_KEY"]
-        self.api_url = f"http://{QWEN_HOST}:{QWEN_PORT}/v1/chat/completions"
-        self.api_key = QWEN_API_KEY
-        self.model = QWEN_MODEL
+        self.api_key = os.environ["API_KEY"]
+        if not self.api_key:
+            raise RuntimeError("API key is missing")
+
+        self.load_settings(settings_path)
         self.n_chat_history = 10
         self.debug = True
 
         self.snapshot_timeout = 1.0
         plan_topic = "/qwen/validated_plan"
         snapshot_topic = "/qwen/pose_snapshot"
+        get_image_service = "/qwen/get_image"
+        response_topic = "/qwen/response_text"
+        cancel_topic = "/qwen/cancel"
 
         if not self.api_key:
             raise RuntimeError("QWEN_API_KEY is not set")
@@ -45,7 +49,7 @@ class QwenClientNode(Node):
         self.pending_plan = None
 
         self.cam_client = self.create_client(
-            srv_name="/qwen/get_image",
+            srv_name=get_image_service,
             srv_type=Trigger,
             # extra line
         )
@@ -57,6 +61,10 @@ class QwenClientNode(Node):
             qos_profile=10,
         )
 
+        self.cancel_publisher = self.create_publisher(
+            msg_type=Empty, topic=cancel_topic, qos_profile=10
+        )
+
         self.plan_publisher = self.create_publisher(
             msg_type=String,
             topic=plan_topic,  # type: ignore
@@ -64,12 +72,15 @@ class QwenClientNode(Node):
         )
 
         self.res_publisher = self.create_publisher(
-            msg_type=String, topic="/qwen/response_text", qos_profile=10
+            msg_type=String,
+            topic=response_topic,
+            qos_profile=10,
+            # type: ignore
         )
 
         self.create_timer(0.1, self.process_instruction)
         self.log_ = self.get_logger()
-        self.log_.info("Qwen client ready")
+        self.log_.info(f"{self.model_tag} client ready")
 
         threading.Thread(
             target=self.read_input,
@@ -94,8 +105,27 @@ class QwenClientNode(Node):
 
         if bounds["y_min"] >= bounds["y_max"]:
             raise RuntimeError("y_min must be less than y_max")
-
         return arena
+
+    def load_settings(self, path):
+        with path.open("r", encoding="utf-8") as file:
+            settings = json.load(file)
+            model_name = settings["current_profile"]
+            self.model_tag = model_name
+
+            if model_name not in settings["profiles"].keys():
+                raise RuntimeError("Model name unknown")
+
+            if model_name == "Qwen_offline":
+                QWEN_HOST = os.environ["HOST"]
+                QWEN_PORT = os.environ["PORT"]
+                QWEN_MODEL = os.environ["MODEL"]
+                self.api_url = f"http://{QWEN_HOST}:{QWEN_PORT}/v1/chat/completions"
+                self.model = QWEN_MODEL
+            else:
+                model_config = settings["profiles"][model_name]
+                self.api_url = model_config["base_url"]
+                self.model = model_config["model"]
 
     def on_snapshot(self, message):
         try:
@@ -140,16 +170,16 @@ class QwenClientNode(Node):
             )
 
             if not isinstance(result, dict):
-                raise ValueError("Qwen response must be a JSON object")
+                raise ValueError("VLM response must be a JSON object")
 
             response_text = result.get("response")
             goals = result.get("goals")
 
             if not isinstance(response_text, str) or not response_text.strip():
-                raise ValueError("Qwen response needs a response string")
+                raise ValueError("VLM response needs a response string")
 
             if not isinstance(goals, list):
-                raise ValueError("Qwen response needs a goals list")
+                raise ValueError("VLM response needs a goals list")
 
             if goals:
                 self.validate_plan(result)
@@ -157,9 +187,12 @@ class QwenClientNode(Node):
 
                 self.log_.info("Plan validated and stored:\n" + json.dumps(result, indent=2))
                 self.log_.info("Type 'execute' to send this plan to the controller")
+                print(f"\n{self.model_tag} Instruction>")
+                
             else:
                 self.pending_plan = None
-                self.log_.info(f"Qwen response: {response_text}")
+                self.log_.info(f"{self.model_tag} response: {response_text}")
+                print(f"\n{self.model_tag} Instruction>")
 
             # Save only text in the conversation history.
             # Do not keep old base64 images.
@@ -188,16 +221,13 @@ class QwenClientNode(Node):
 
     def send_text_prompt(self, prompt):
         response_message = String()
-        response_message.data = (
-            f"User: {self.pending_instruction}\n"
-            f"Qwen: {prompt}"
-        )
+        response_message.data = f"User: {self.pending_instruction}\n" f"{self.model_tag}: {prompt}"
         self.res_publisher.publish(response_message)
 
     def read_input(self):
         while rclpy.ok():  # type: ignore
             try:
-                instruction = input("\ninstruction> ").strip()
+                instruction = input(f"\n{self.model_tag} instruction> ").strip()
             except (EOFError, KeyboardInterrupt):
                 return
 
@@ -219,6 +249,7 @@ class QwenClientNode(Node):
         if command == "reset":
             self.history.clear()
             self.pending_plan = None
+            self.cancel_publisher.publish(Empty())
             self.log_.info("Conversation and stored plan cleared")
             return
 
@@ -303,7 +334,10 @@ class QwenClientNode(Node):
 
         json_body = json.dumps(body).encode("utf-8")
         if self.debug:
-            self.log_.warn(f'REQ: {json_body}')
+            # self.log_.warn(f'REQ: {json_body}')
+            body_path = Path.home() / "text_body.txt"
+            with open(f"{body_path}", "w+") as f:
+                f.write(json_body.decode("utf-8"))
 
         request = urllib.request.Request(
             self.api_url,  # type: ignore
@@ -311,6 +345,7 @@ class QwenClientNode(Node):
             headers={
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
+                "User-Agent": "qwen-controller/0.1",
             },
             method="POST",
         )
@@ -318,13 +353,13 @@ class QwenClientNode(Node):
         try:
             with urllib.request.urlopen(
                 request,
-                timeout=60.0,
+                timeout=60,
             ) as response:
                 result = json.loads(response.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"]
             if self.debug:
-                self.log_.warn(f'RES: {content}')
+                self.log_.warn(f"RES: {content}")
             return json.loads(content)
 
         except urllib.error.HTTPError as exc:

@@ -38,7 +38,7 @@ class CameraNode(Node):
 
         self.load_camera(cam_id)
         self.load_writer(save_path)
-        self.response_text = "Waiting for Qwen response"
+        self.response_text = "Waiting for VLM response"
 
 
         self.create_service(

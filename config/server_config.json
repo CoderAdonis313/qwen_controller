@@ -1,0 +1,16 @@
+{
+  "current_profile": "Gemini",
+  "profiles": {
+    "Qwen": {
+      "base_url": "https://api.groq.com/openai/v1/chat/completions",
+      "model": "qwen/qwen3.8-27b",
+      "timeout_seconds": 60
+    },
+    "Gemini": {
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+      "model": "gemini-robotics-er-2-preview",
+      "timeout_seconds": 60
+    },
+    "Qwen_offline": {}
+  }
+}
