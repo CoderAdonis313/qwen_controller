@@ -26,7 +26,7 @@ class QwenClientNode(Node):
             raise RuntimeError("API key is missing")
 
         self.load_settings(settings_path)
-        self.n_chat_history = 10
+        self.n_chat_history = 20
         self.debug = True
 
         self.snapshot_timeout = 1.0
@@ -246,14 +246,14 @@ class QwenClientNode(Node):
 
         command = instruction.lower()
 
-        if command == "reset":
+        if command == "reset" or command == 'r':
             self.history.clear()
             self.pending_plan = None
             self.cancel_publisher.publish(Empty())
             self.log_.info("Conversation and stored plan cleared")
             return
 
-        if command == "execute":
+        if command == "execute" or command == 'e':
             self.execute_pending_plan()
             return
 
@@ -299,8 +299,10 @@ class QwenClientNode(Node):
             "Use only robot names from current_poses. "
             "Every waypoint must be inside the arena bounds. "
             "All robot goals execute simultaneously. "
-            "Complex paths may use multiple waypoints. "
+            "You can use multiple waypoints for obstacle avoidance paths"
+            "You can use multiple waypoints for Complex paths"
             "Do not claim that a plan has been executed."
+            "Bot id and their colors: SS_TB3_1 - pink turtlebot, SS_TB3_2 - green turtlebot, SS_TB3_3 - orange turtlebot, SS_TB3_4 - yellow turtlebot"
         )
 
         body = {
@@ -326,7 +328,8 @@ class QwenClientNode(Node):
                 },
             ],
             "temperature": 0.1,
-            "max_tokens": 1024,
+            "max_tokens": 8192 * 2,
+            "reasoning_effort": "high",
             "response_format": {
                 "type": "json_object",
             },
