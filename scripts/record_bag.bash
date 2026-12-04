@@ -1,4 +1,4 @@
-cd ~/dev/ros2_ws/src/qwen_controller
+cd ~/dev/ros2_codes/research_ws/src/qwen_controller
 BAG_NAME="mpose_run_$(date +%s)"
 
 echo "INFO: Saving to rosbag $BAG_NAME"

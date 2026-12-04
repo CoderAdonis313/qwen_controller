@@ -61,8 +61,8 @@ The package currently uses Vicon coordinates directly.
 Build from the workspace:
 
 ```bash
-cd ~/Dev/ros2_codes/research_ws
-source /opt/ros/jazzy/setup.bash
+cd ~/dev/ros2_codes/research_ws
+source /opt/ros/humble/setup.bash
 colcon build --packages-select qwen_controller --symlink-install
 ```
 

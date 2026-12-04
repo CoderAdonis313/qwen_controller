@@ -39,7 +39,7 @@ def generate_launch_description():
             {
                 "bot_prefix": "SS_TB3_*",
                 "n_bots": 4,
-                "cmd_vel_prefix": "TB*",
+                "cmd_vel_prefix": "TB3_*",
                 "plan_topic": plan_topic,
                 "snapshot_topic": snapshot_topic,
                 "cancel_topic": cancel_topic,
