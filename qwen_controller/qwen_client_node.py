@@ -14,8 +14,8 @@ from std_srvs.srv import Trigger
 
 
 class QwenClientNode(Node):
-    def __init__(self):
-        super().__init__("qwen_client_node")
+    def __init__(self, node_name="qwen_client_node"):
+        super().__init__(node_name)
         arena_path = Path(get_package_share_directory("qwen_controller")) / "config" / "arena.json"
         settings_path = (
             Path(get_package_share_directory("qwen_controller")) / "config" / "server_config.json"

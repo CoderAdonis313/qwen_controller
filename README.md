@@ -108,6 +108,61 @@ To cancel active motion, run in a sourced ROS terminal:
 ros2 topic pub --once /qwen/cancel std_msgs/msg/Empty '{}'
 ```
 
+## Voice client
+
+`qwen_voice_client_node` replaces the keyboard prompt with speech from a
+Bluetooth headset. Speech is transcribed locally with faster-whisper.
+Validated plans execute right away, with no `execute` confirmation.
+
+All Python dependencies, including faster-whisper, are in the `qwen_ros`
+conda env (`environment.yml`). Create it once per machine, then build
+with it active so the installed nodes run with the env's Python:
+
+```bash
+conda env create -f environment.yml
+conda activate qwen_ros
+source /opt/ros/humble/setup.bash
+cd ~/dev/ros2_codes/research_ws
+colcon build --packages-select qwen_controller --symlink-install
+```
+
+The run scripts need no `conda activate`: each node's shebang already
+points to the env's Python. The first run downloads the whisper model.
+
+Pair and connect the earphones, then run (instead of `client_run.bash`):
+
+```bash
+bash scripts/voice_client_run.bash
+```
+
+The script switches the headset to its mic (HFP/HSP) profile. The node
+picks the first `bluez_` source, or the default source if there is none.
+It measures background noise for one second at startup, so stay quiet
+until it logs `Listening on ...`.
+
+Spoken commands:
+
+- Start every instruction with the wake word "Gemini", e.g.
+  "Gemini, move the pink turtlebot to the center". Speech without it
+  is logged and ignored.
+- "stop", "halt" or "cancel" (up to three words, wake word optional):
+  cancels robot motion immediately and drops any queued instruction or
+  in-flight response.
+- "Gemini, reset": clears conversation history and stops the robots.
+
+Each model response is read aloud with `spd-say` (espeak-ng) on the
+default audio output, which is the headset once it is connected.
+
+Parameters (`--ros-args -p name:=value`):
+
+- `mic_source`: PulseAudio source name (`pactl list short sources`).
+- `whisper_model`: default `small.en`; `base.en` is faster.
+- `whisper_device`: `cpu` (default) or `cuda`.
+- `min_threshold`: minimum speech loudness (int16 RMS), default `300`.
+- `silence_sec`: pause that ends an utterance, default `0.8`.
+- `wake_word`: word that must start an instruction, default `gemini`.
+- `speak_responses`: read responses aloud, default `true`.
+
 ## Current limitations
 
 Plans are checked for valid robot names, finite coordinates, and arena

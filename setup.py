@@ -29,6 +29,7 @@ setup(
         "console_scripts": [
             f"pose_grab_node = {package_name}.pose_grab_node:main",
             f"qwen_client_node = {package_name}.qwen_client_node:main",
+            f"qwen_voice_client_node = {package_name}.qwen_voice_client_node:main",
             f"controller_node = {package_name}.controller_node:main",
             f"cam_node = {package_name}.cam_node:main",
         ],
