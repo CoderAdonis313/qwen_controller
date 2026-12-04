@@ -24,6 +24,7 @@ def generate_launch_description():
                 "calib_file": "see_cam2_1080p_raw_calib.json",
                 "cam_id": 0,
                 "fps": 30,
+                "show_video": True,
             }
         ],
     )

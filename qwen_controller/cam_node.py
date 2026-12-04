@@ -25,6 +25,7 @@ class CameraNode(Node):
         calib_file = str(self.declare_parameter("calib_file", "").value)
         request_image_service = str(self.declare_parameter("request_image_service", "").value)
         response_topic = str(self.declare_parameter("response_topic", "").value)
+        self.show_video = bool(self.declare_parameter("show_video", True).value)
 
         cam_calib_path = str(
             (
@@ -39,6 +40,11 @@ class CameraNode(Node):
         self.load_camera(cam_id)
         self.load_writer(save_path)
         self.response_text = "Waiting for VLM response"
+
+        if self.show_video:
+            # Resizable preview window at half the camera resolution.
+            cv2.namedWindow("Qwen camera", cv2.WINDOW_NORMAL)
+            cv2.resizeWindow("Qwen camera", self.width // 2, self.height // 2)
 
 
         self.create_service(
@@ -127,6 +133,10 @@ class CameraNode(Node):
         self.draw_wrapped_text(annotated, self.response_text)
         self.writer.write(annotated)
 
+        if self.show_video:
+            cv2.imshow("Qwen camera", annotated)
+            cv2.waitKey(1)
+
     def draw_wrapped_text(self, frame, text, width=25):
         # Ensure User and Qwen begin on separate lines.
         text = text.replace("User:", "\nUser:")
@@ -178,6 +188,7 @@ class CameraNode(Node):
     def destroy_node(self):
         self.camera.release()
         self.writer.release()
+        cv2.destroyAllWindows()
         super().destroy_node()
 
 
